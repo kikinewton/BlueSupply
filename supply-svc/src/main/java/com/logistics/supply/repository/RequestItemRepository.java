@@ -228,7 +228,7 @@ public interface RequestItemRepository
   @Query(
           value =
                   "select * from request_item ri where deleted = false and ri.id in " +
-                  "(select riq.request_item_id from request_item_quotations riq where riq.quotation_id in =:quotationIds)",
+                  "(select riq.request_item_id from request_item_quotations riq where riq.quotation_id in (:quotationIds))",
           nativeQuery = true)
   List<RequestItem> findRequestItemsUnderQuotations(@Param("quotationIds") List<Integer> quotationIds);
 
