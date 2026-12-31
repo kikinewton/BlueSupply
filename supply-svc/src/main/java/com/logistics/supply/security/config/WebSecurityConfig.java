@@ -4,7 +4,6 @@ import com.logistics.supply.auth.AppUserDetailsService;
 import com.logistics.supply.auth.AuthEntryPointJwt;
 import com.logistics.supply.auth.AuthTokenFilter;
 import lombok.RequiredArgsConstructor;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -25,8 +24,6 @@ import org.springframework.security.data.repository.query.SecurityEvaluationCont
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
 import org.springframework.web.cors.CorsConfiguration;
-import org.springframework.web.cors.CorsConfigurationSource;
-import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 
 import java.util.Arrays;
 import java.util.List;
@@ -35,9 +32,10 @@ import java.util.List;
 @RequiredArgsConstructor
 @EnableWebSecurity
 @EnableMethodSecurity(securedEnabled = true)
-public class WebSecurityConfig  {
+public class WebSecurityConfig {
 
   private final AppUserDetailsService appUserDetailsService;
+  private final AuthEntryPointJwt unauthorizedHandler;
 
   @Value("${cors.allowed-origins}")
   private String allowedOrigins;
@@ -46,18 +44,12 @@ public class WebSecurityConfig  {
           "/res/**",
           "/swagger-ui/**",
           "/auth/**",
-          "/api/notifications",
           "/api/dashboard/stream",
           "/v3/api-docs/**",
           "/webjars/**",
           "/sse",
           "/mcp/message"
   };
-
-
-  @Autowired
-  private AuthEntryPointJwt unauthorizedHandler;
-
 
   @Bean
   public SecurityEvaluationContextExtension securityEvaluationContextExtension() {
@@ -69,12 +61,6 @@ public class WebSecurityConfig  {
     return new AuthTokenFilter();
   }
 
-  /**
-   * For authorization
-   *
-   * @param http
-   * @throws Exception
-   */
   @Bean
   protected SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
 
@@ -93,36 +79,20 @@ public class WebSecurityConfig  {
                     .httpStrictTransportSecurity(hsts -> hsts
                             .includeSubDomains(true)
                             .maxAgeInSeconds(31536000)))
-            .authorizeHttpRequests(authorizationManagerRequestMatcherRegistry ->
-                    authorizationManagerRequestMatcherRegistry
+            .exceptionHandling(ex -> ex.authenticationEntryPoint(unauthorizedHandler))
+            .authorizeHttpRequests(registry ->
+                    registry
                             .dispatcherTypeMatchers(DispatcherType.ASYNC, DispatcherType.ERROR).permitAll()
                             .requestMatchers(AUTH_LIST).permitAll()
                             .requestMatchers("/auth/**").permitAll()
                             .anyRequest().authenticated())
-            .httpBasic(Customizer.withDefaults())
-            .sessionManagement(
-                    httpSecuritySessionManagementConfigurer -> httpSecuritySessionManagementConfigurer.sessionCreationPolicy(SessionCreationPolicy.STATELESS)
-            );
+            .sessionManagement(session ->
+                    session.sessionCreationPolicy(SessionCreationPolicy.STATELESS));
 
-    //     Add a filter to validate the tokens with every request
     http.addFilterBefore(
         authenticationJwtTokenFilter(), UsernamePasswordAuthenticationFilter.class);
 
     return http.build();
-  }
-
-  CorsConfigurationSource corsConfigurationSource() {
-    CorsConfiguration configuration = new CorsConfiguration();
-    configuration.setAllowedMethods(
-        Arrays.asList(
-            HttpMethod.GET.name(),
-            HttpMethod.PUT.name(),
-            HttpMethod.POST.name(),
-            HttpMethod.DELETE.name()));
-
-    UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
-    source.registerCorsConfiguration("/**", configuration.applyPermitDefaultValues());
-    return source;
   }
 
   @Bean
@@ -136,5 +106,4 @@ public class WebSecurityConfig  {
     builder.userDetailsService(appUserDetailsService).passwordEncoder(passwordEncoder());
     return builder.build();
   }
-
 }

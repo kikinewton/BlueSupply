@@ -94,13 +94,13 @@ public class JwtServiceImpl implements JwtService {
       log.error("Invalid JWT signature: {}", e.getMessage());
     } catch (MalformedJwtException e) {
       log.error("Invalid JWT token: {}", e.getMessage());
-    } catch (ExpiredJwtException e) {
-      log.error("JWT token is expired: {}", e.getMessage());
     } catch (UnsupportedJwtException e) {
       log.error("JWT token is unsupported: {}", e.getMessage());
     } catch (IllegalArgumentException e) {
       log.error("JWT claims string is empty: {}", e.getMessage());
     }
+    // ExpiredJwtException is intentionally NOT caught here — it propagates to
+    // AuthTokenFilter's outer catch, which explicitly returns 401.
     return false;
   }
 }

@@ -31,6 +31,9 @@ public class NotificationDataService {
   private final RoleService roleService;
 
   public NotificationDataDto getNotificationData(Authentication authentication, Pageable pageable) {
+    if (authentication == null) {
+      return null;
+    }
     NotificationDataDto data = new NotificationDataDto();
     try {
       EmployeeRole employeeRole = roleService.getEmployeeRole(authentication);

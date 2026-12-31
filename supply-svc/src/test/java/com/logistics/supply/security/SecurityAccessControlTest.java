@@ -1,16 +1,29 @@
 package com.logistics.supply.security;
 
+import com.logistics.supply.auth.JwtConfig;
+import com.logistics.supply.auth.JwtServiceImpl;
 import com.logistics.supply.common.annotations.IntegrationTest;
+import io.jsonwebtoken.Jwts;
+import io.jsonwebtoken.security.Keys;
 import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.test.context.support.WithMockUser;
 import org.springframework.test.web.servlet.MockMvc;
+
+import javax.crypto.SecretKey;
+import java.nio.charset.StandardCharsets;
+import java.util.Date;
+import java.util.List;
 
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
@@ -30,6 +43,27 @@ class SecurityAccessControlTest {
 
     @Autowired
     MockMvc mockMvc;
+
+    @Autowired
+    JwtServiceImpl jwtService;
+
+    @Autowired
+    JwtConfig jwtConfig;
+
+    /**
+     * Builds a token that expired 1 second ago, signed with the test HMAC key.
+     * Used to verify that the application rejects expired credentials correctly.
+     */
+    private String buildExpiredToken(String email) {
+        SecretKey key = Keys.hmacShaKeyFor(
+                jwtConfig.getSecretKey().getBytes(StandardCharsets.UTF_8));
+        return Jwts.builder()
+                .subject(email)
+                .issuedAt(new Date(System.currentTimeMillis() - 10_000))
+                .expiration(new Date(System.currentTimeMillis() - 1_000))
+                .signWith(key)
+                .compact();
+    }
 
     // -------------------------------------------------------------------------
     // Unauthenticated requests
@@ -197,5 +231,67 @@ class SecurityAccessControlTest {
     void shouldAllowLpoDraftFetchForHod() throws Exception {
         mockMvc.perform(get("/api/localPurchaseOrderDrafts"))
                 .andExpect(status().is(org.hamcrest.Matchers.not(403)));
+    }
+
+    // -------------------------------------------------------------------------
+    // /api/notifications — real JWT tests (bypass @WithMockUser)
+    // These tests exercise AuthTokenFilter and the security config directly.
+    // -------------------------------------------------------------------------
+
+    /**
+     * RED until fix: /api/notifications is currently in AUTH_LIST (permitAll), so a request
+     * with no token returns 200. After removing it from AUTH_LIST this returns 401.
+     */
+    @Test
+    void shouldReturn401WhenNoTokenSentToNotificationsEndpoint() throws Exception {
+        mockMvc.perform(get("/api/notifications"))
+                .andExpect(status().isUnauthorized());
+    }
+
+    /**
+     * RED until fix: an expired JWT on the currently-public /api/notifications endpoint
+     * passes through the filter as anonymous and returns 200. After both fixes — removing
+     * the endpoint from AUTH_LIST and making validateToken propagate ExpiredJwtException —
+     * this returns 401.
+     */
+    @Test
+    void shouldReturn401WhenExpiredJwtSentToNotificationsEndpoint() throws Exception {
+        String expiredToken = buildExpiredToken("gm@test.com");
+
+        mockMvc.perform(get("/api/notifications")
+                        .header("Authorization", "Bearer " + expiredToken))
+                .andExpect(status().isUnauthorized());
+    }
+
+    /**
+     * Regression guard — GREEN before and after the fix.
+     * A valid JWT for a seeded GM user must still receive a 200 after the endpoint
+     * is moved from AUTH_LIST to the authenticated zone.
+     */
+    @Test
+    void shouldReturn200WhenValidJwtSentToNotificationsEndpoint() throws Exception {
+        Authentication auth = new UsernamePasswordAuthenticationToken(
+                "gm@test.com", null,
+                List.of(new SimpleGrantedAuthority("ROLE_GENERAL_MANAGER")));
+        String token = jwtService.generateToken(auth);
+
+        mockMvc.perform(get("/api/notifications")
+                        .header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("SUCCESS"));
+    }
+
+    /**
+     * Regression guard — GREEN before and after the fix.
+     * An expired JWT on a fully protected endpoint (not in AUTH_LIST) must return 401.
+     * Confirms the fix does not change behaviour for endpoints that were already protected.
+     */
+    @Test
+    void shouldReturn401WhenExpiredJwtSentToProtectedEndpoint() throws Exception {
+        String expiredToken = buildExpiredToken("gm@test.com");
+
+        mockMvc.perform(get("/api/payments")
+                        .header("Authorization", "Bearer " + expiredToken))
+                .andExpect(status().isUnauthorized());
     }
 }

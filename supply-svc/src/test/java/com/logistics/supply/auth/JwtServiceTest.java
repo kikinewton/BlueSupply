@@ -1,12 +1,18 @@
 package com.logistics.supply.auth;
 
 import com.logistics.supply.common.annotations.IntegrationTest;
+import io.jsonwebtoken.ExpiredJwtException;
+import io.jsonwebtoken.Jwts;
+import io.jsonwebtoken.security.Keys;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 
+import javax.crypto.SecretKey;
+import java.nio.charset.StandardCharsets;
+import java.util.Date;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -24,6 +30,9 @@ class JwtServiceTest {
 
     @Autowired
     JwtServiceImpl jwtService;
+
+    @Autowired
+    JwtConfig jwtConfig;
 
     private Authentication buildAuthentication(String email) {
         return new UsernamePasswordAuthenticationToken(
@@ -90,5 +99,25 @@ class JwtServiceTest {
     @Test
     void shouldRejectEmptyToken() {
         assertFalse(jwtService.validateToken(""));
+    }
+
+    /**
+     * RED until fix: validateToken currently catches ExpiredJwtException internally and returns
+     * false, so this assertion fails. After removing the catch block from validateToken,
+     * ExpiredJwtException propagates to the caller — and this test goes GREEN.
+     */
+    @Test
+    void shouldThrowExpiredJwtExceptionForExpiredToken() {
+        SecretKey key = Keys.hmacShaKeyFor(
+                jwtConfig.getSecretKey().getBytes(StandardCharsets.UTF_8));
+
+        String expiredToken = Jwts.builder()
+                .subject("user@example.com")
+                .issuedAt(new Date(System.currentTimeMillis() - 10_000))
+                .expiration(new Date(System.currentTimeMillis() - 1_000))
+                .signWith(key)
+                .compact();
+
+        assertThrows(ExpiredJwtException.class, () -> jwtService.validateToken(expiredToken));
     }
 }

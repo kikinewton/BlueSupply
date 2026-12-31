@@ -56,6 +56,10 @@
                 <artifactId>spring-boot-maven-plugin</artifactId>
                 <configuration>
                     <mainClass>com.logistics.supply.db.DBMigration</mainClass>
+                    <!-- classifier=exec keeps the plain jar as the primary artifact
+                         so supply-svc can use it as a library dependency. The
+                         executable fat jar is produced as migration-exec.jar. -->
+                    <classifier>exec</classifier>
                 </configuration>
             </plugin>
         </plugins>
